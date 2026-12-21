@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>清除地图数据 / Clear map data</title>
+<style>body{font:16px system-ui;background:#102332;color:#e6f2fa;max-width:680px;margin:8vh auto;padding:24px;line-height:1.7}button{padding:12px;margin:8px 0;cursor:pointer}a{color:#9edcff}pre{white-space:pre-wrap}</style>
+<h1>清除本应用数据 / Clear map data</h1>
+<p>请先关闭此地址的其他地图标签页，并导出需要的路线。将清除当前浏览器、当前地址的设置、搜索记忆、保存的数据包副本和应用下载缓存。外部原始文件不受影响。</p>
+<p>Close other map tabs at this address and export routes you need. This clears settings, route memories, saved pack copies and app caches for this browser and origin. Original files outside the browser are preserved.</p>
+<p id="origin"></p><button id="clear">清除数据 / Clear data</button> <a href="./">返回地图 / Back</a><pre id="status" role="status"></pre>
+<script type="module">
+const status=document.querySelector('#status'),button=document.querySelector('#clear');
+document.querySelector('#origin').textContent=location.origin;
+button.onclick=async()=>{
+ if(!confirm('确定清除这些数据？此操作无法撤销。\nClear this data? This cannot be undone.'))return;
+ button.disabled=true;status.textContent='正在清理 / Clearing…';
+ const failures=[];
+ const attempt=async(name,fn)=>{try{await fn()}catch(e){failures.push(name+': '+e.message)}};
+ await attempt('Service Worker',async()=>{
+  if(!('serviceWorker' in navigator))return;
+  const scope=new URL('./',location.href).href;
+  for(const r of await navigator.serviceWorker.getRegistrations())if(r.scope===scope)await r.unregister();
+ });
+ await attempt('IndexedDB / saved files',async()=>{
+  const db=await new Promise((resolve,reject)=>{
+   const request=indexedDB.open('keyval-store');
+   let missing=false;
+   request.onupgradeneeded=()=>{missing=true;request.transaction.abort()};
+   request.onerror=()=>missing && request.error.name==='AbortError' ? resolve(null) : reject(request.error);
+   request.onsuccess=()=>resolve(request.result);
+  });
+  if(!db)return;
+  try{
+   if(db.objectStoreNames.length===0){
+    // Repair an empty database left by older cleanup pages.
+    const version=db.version+1;
+    db.close();
+    await new Promise((resolve,reject)=>{
+     const r=indexedDB.open('keyval-store',version);
+     r.onupgradeneeded=()=>r.result.createObjectStore('keyval');
+     r.onsuccess=()=>{r.result.close();resolve()};
+     r.onerror=()=>reject(r.error);
+    });
+    return;
+   }
+   if(!db.objectStoreNames.contains('keyval'))return;
+   const read=key=>new Promise((resolve,reject)=>{const r=db.transaction('keyval').objectStore('keyval').get(key);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+   const metas=await read('recent-datapacks-meta')||[],handles=await read('recent-datapacks-handle')||[];
+   const tracked=await read('opfs-datapack-files-v1')||[];
+   const names=[...new Set([...tracked,...metas.flatMap((m,i)=>m.storedInOpfs&&handles[i]?.name?[handles[i].name]:[])])];
+   if(names.length){const root=await navigator.storage.getDirectory();for(const name of names){try{await root.removeEntry(name)}catch(e){if(e.name!=='NotFoundError')throw e}}}
+   await new Promise((resolve,reject)=>{const t=db.transaction('keyval','readwrite');for(const key of ['active-datapacks-v1','recent-datapacks-meta','recent-datapacks-handle','opfs-datapack-files-v1'])t.objectStore('keyval').delete(key);t.oncomplete=resolve;t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error)});
+  }finally{db.close()}
+ });
+ await attempt('Settings',()=>{for(const k of Object.keys(localStorage))if(k.startsWith('mc-datapack-map:v1:'))localStorage.removeItem(k)});
+ await attempt('Caches',async()=>{
+  if(!('caches' in window))return;
+  const names=['vanilla-datapack-cache','mcicons-cache','modrinth-cdn-cache','modrinth-cdn-image-cache','modrinth-api-cache'];
+  const scope=new URL('./',location.href).href;
+  for(const k of await caches.keys())if(names.includes(k)||(k.startsWith('workbox-')&&k.endsWith(scope)))await caches.delete(k);
+ });
+ status.textContent=failures.length?'部分未完成，可重试 / Incomplete; retry:\n'+failures.join('\n'):'清理完成。请关闭本页，再运行卸载地图.command。其他浏览器或端口需分别清理。\nDone. Close this page, then run 卸载地图.command. Repeat for other browsers or ports.';
+ button.disabled=false;
+};
+</script></html>

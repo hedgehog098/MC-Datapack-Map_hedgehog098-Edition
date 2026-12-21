@@ -1,6 +1,6 @@
-public/vanilla_datapacks/
-public/biome_parameters/
-public/OTHER_LICENSES.txt
+app/public/vanilla_datapacks/
+app/public/biome_parameters/
+app/public/OTHER_LICENSES.txt
 
 # Logs
 logs
@@ -18,8 +18,8 @@ dist-ssr
 *.cpuprofile
 
 # Editor directories and files
-.vscode/*
-!.vscode/extensions.json
+app/.vscode/*
+!app/.vscode/extensions.json
 .idea
 .DS_Store
 *.suo
@@ -30,4 +30,4 @@ dist-ssr
 
 # Local runtime and generated test output
 .tools/
-tests/results/
+app/tests/results/
